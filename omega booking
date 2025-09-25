@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Virtual OMEGA AIRWAYS 訂票系統</title>
+<style>
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans TC",Arial,sans-serif;margin:0;background:#f4f7fb;color:#102027;}
+  header{background:#003a63;color:#fff;padding:12px 16px;font-weight:800;display:flex;justify-content:space-between;align-items:center}
+  .container{max-width:1100px;margin:18px auto;padding:12px;display:grid;grid-template-columns:340px 1fr;gap:14px}
+  .card{background:#fff;border-radius:8px;padding:12px;border:1px solid #e7eef6}
+  label{display:block;margin-top:10px;font-weight:700;font-size:13px}
+  select,input[type="date"],input[type="text"],input[type="email"],input[type="number"]{width:100%;padding:10px;border-radius:6px;border:1px solid #e6eef6;background:#fbfeff;margin-top:6px}
+  .btn{margin-top:12px;padding:10px 12px;border-radius:6px;border:none;background:#003a63;color:white;font-weight:800;cursor:pointer}
+  .small{font-size:13px;color:#51606a;margin-top:6px}
+  .flights{margin-top:12px;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto}
+  .flight{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:6px;border:1px solid #eef6fb;background:#fff}
+  .flight .meta{font-size:13px;color:#55606a}
+  .seatmap{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px}
+  .seat{padding:8px;border-radius:6px;background:#e9eef4;text-align:center;cursor:pointer}
+  .seat.taken{background:#999;color:white;cursor:not-allowed}
+  .seat.selected{background:#116466;color:white}
+  .live-panel{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .live-item{padding:8px;border-radius:6px;border:1px solid #eef6fb;background:#fff;display:flex;justify-content:space-between}
+  .bookings{display:flex;flex-direction:column;gap:8px;max-height:300px;overflow:auto;margin-top:8px}
+  .booking-item{padding:8px;border-radius:6px;border:1px solid #eef6fb;background:#fff}
+  footer{text-align:center;color:#6b7280;margin:14px auto;font-size:13px}
+  @media(max-width:980px){.container{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <header>
+    <div>Virtual OMEGA AIRWAYS</div>
+    <div style="font-size:13px">B738 — Seatmap 31×6 (A–F) — 台灣時間 (UTC+8)</div>
+  </header>
+
+  <div class="container">
+    <!-- LEFT: search & flights -->
+    <div class="card">
+      <div style="font-weight:800">查詢航班（以 TPE 為中心，往返）</div>
+      <div class="small">可選航線：OM172 (TPE–ROAH)、OM170 (TPE–ZSAM)、OM166 (TPE–ZSPD)、OM176 (TPE–RJBB)、OM171 (TPE–RJTT)</div>
+
+      <label>出發/回程方向</label>
+      <select id="dir">
+        <option value="out">去程：TPE → 目的地</option>
+        <option value="ret">回程：目的地 → TPE</option>
+      </select>
+
+      <label>航線</label>
+      <select id="route">
+        <option value="OM172">OM172 — RCTP ↔ ROAH (Okinawa)</option>
+        <option value="OM170">OM170 — RCTP ↔ ZSAM (Xiamen)</option>
+        <option value="OM166">OM166 — RCTP ↔ ZSPD (Shanghai Pudong)</option>
+        <option value="OM176">OM176 — RCTP ↔ RJBB (Osaka)</option>
+        <option value="OM171">OM171 — RCTP ↔ RJTT (Tokyo Haneda)</option>
+      </select>
+
+      <label>選擇一週起始日（任選一日，系統會列出該日後 7 天內的班次）</label>
+      <input type="date" id="weekStart" />
+
+      <button id="genBtn" class="btn">產生一週航班表</button>
+
+      <div class="flights" id="flights"></div>
+      <div class="small" style="margin-top:10px">班表規則：週二 & 週四 固定 09:45 出發（台灣時間）。週六、週日為弹性時段（當日下午14:00–22:00 隨機）。其他平日無定期班次。</div>
+    </div>
+
+    <!-- RIGHT: detail, seatmap, booking, live, bookings -->
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div class="card">
+        <div style="font-weight:800">航班詳情 / 訂位</div>
+        <div class="small" id="selHint">請於左側選一個航班（點選「選擇」按鈕）</div>
+
+        <div id="detail" style="display:none;margin-top:10px">
+          <label>航班編號</label>
+          <input type="text" id="selFlightNo" readonly />
+
+          <label>路線</label>
+          <input type="text" id="selRoute" readonly />
+
+          <label>出發時間（台灣時間）</label>
+          <input type="text" id="selTime" readonly />
+
+          <label>飛機 / 座位剩餘</label>
+          <input type="text" id="selSeats" readonly />
+
+          <label>選位（點選座位）</label>
+          <div id="seatMap" class="seatmap" aria-label="seat map"></div>
+
+          <label>乘客姓名</label>
+          <input type="text" id="paxName" placeholder="王小明 / John Doe" />
+
+          <label>聯絡 Email</label>
+          <input type="email" id="paxEmail" placeholder="you@example.com" />
+
+          <label>託運行李（每件示範收費：$30，非實付款）</label>
+          <input type="number" id="checkedBags" min="0" max="5" value="0" />
+
+          <div id="bookWarn" class="small" style="color:#b22222;display:none;margin-top:8px"></div>
+          <button id="confirmBook" class="btn">劃位並完成預訂（不含付款）</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="font-weight:800">航班直播（Live）</div>
+          <div class="small" id="liveTime"></div>
+        </div>
+        <div id="livePanel" class="live-panel" style="margin-top:8px"></div>
+        <div class="small" style="margin-top:8px">** 若要串接 GeoFS live data：可使用 GeoFS 提供的 REST / WebSocket（含 callsign 字串），將呼號 OMxxx 與此頁航班號比對並更新狀態。程式中有註解示範如何 fetch JSON 或打開 WebSocket。**</div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div style="font-weight:800">訂位紀錄</div>
+          <div class="small" id="bookingCount">0</div>
+        </div>
+        <div id="bookings" class="bookings"></div>
+      </div>
+    </div>
+  </div>
+
+  <footer>Virtual OMEGA AIRWAYS — 註：此為前端示範，資料於頁面記憶體中，重新整理將會清除。</footer>
+
+<script>
+/* ===========================
+   Data & 初始設定
+   =========================== */
+const ROUTE_MAP = {
+  OM172: { code:'OM172', from:'RCTP', to:'ROAH', name:'Okinawa (ROAH)' },
+  OM170: { code:'OM170', from:'RCTP', to:'ZSAM', name:'Xiamen (ZSAM)' },
+  OM166: { code:'OM166', from:'RCTP', to:'ZSPD', name:'Shanghai Pudong (ZSPD)' },
+  OM176: { code:'OM176', from:'RCTP', to:'RJBB', name:'Osaka (RJBB)' },
+  OM171: { code:'OM171', from:'RCTP', to:'RJTT', name:'Tokyo Haneda (RJTT)' }
+};
+const AIRCRAFT = { model:'B738', rows:31, cols:['A','B','C','D','E','F'], seatsTotal:31*6 }; // = 186 seats
+
+// in-memory flight list and bookings
+let flights = []; // {id, flightNo, routeCode, origin, dest, depISO, seats_total, seats_available, seatMap: Set(taken) }
+let bookings = []; // {id, flightId, seat, name, email, checkedBags, createdAt}
+let bookingIdCounter = 0;
+let selFlight = null;
+let selSeat = null;
+
+/* ===========================
+   Helpers（時間：台北/格式）
+   =========================== */
+function toTaipei(d){
+  // d: Date or ISO string
+  const date = new Date(d);
+  const utc = new Date(date.getTime() + date.getTimezoneOffset()*60000);
+  return new Date(utc.getTime() + 8*3600000);
+}
+function formatTaipei(iso){
+  return toTaipei(iso).toLocaleString();
+}
+function todayISO(dAdjust=0){
+  const d = new Date();
+  d.setDate(d.getDate()+dAdjust);
+  // set to midnight local and produce yyyy-mm-dd
+  const y = d.getFullYear(), m = String(d.getMonth()+1).padStart(2,'0'), dd = String(d.getDate()).padStart(2,'0');
+  return `${y}-${m}-${dd}`;
+}
+
+/* ===========================
+   產生一週航班表邏輯
+   - 使用者選一個起始日，列出該日後 7 天的班次
+   - 規則：
+     * 若該日是 Tue (2) 或 Thu (4)：09:45 固定出發（台灣時間）
+     * 若該日是 Sat(6) 或 Sun(0)：隨機安排 14:00–22:00 之間的一個時間（整點或半點）
+     * 其他日：沒有班次（不列出）
+   - 為每個路線產生往返：去程 flightNo 為 OMxxx，回程用 相同號碼 + "-R"
+   =========================== */
+function genWeekFlights(routeCode, weekStartISO){
+  flights = []; // reset for simplicity
+  const baseRoute = ROUTE_MAP[routeCode];
+  if (!baseRoute) return;
+  // create 7 days
+  const start = new Date(weekStartISO + 'T00:00:00+08:00');
+  let id = 1;
+  for (let i=0;i<7;i++){
+    const day = new Date(start);
+    day.setDate(start.getDate() + i);
+    const weekday = toTaipei(day).getDay(); // 0=Sun..6=Sat using taipei conversion
+    let times = [];
+    if (weekday === 2 || weekday === 4){ // Tue or Thu
+      times.push('09:45');
+    } else if (weekday === 6 || weekday === 0){ // Sat or Sun
+      // random between 14:00 and 22:00, choose hour and maybe :00 or :30
+      const hour = 14 + Math.floor(Math.random()*9); // 14..22
+      const minute = Math.random() < 0.5 ? '00' : '30';
+      times.push(`${String(hour).padStart(2,'0')}:${minute}`);
+    } else {
+      // no scheduled flights
+      times = [];
+    }
+
+    times.forEach(t=>{
+      // build outbound (RCTP -> DEST) or (if dir=ret selected, rendering still same: we show both directions)
+      // We'll create both outbound and return for each scheduled time:
+      const depOutISO = toISOwithTaipei(day, t);
+      const flightNo = `${baseRoute.code}-${String(id).padStart(3,'0')}`;
+      flights.push(makeFlightObj(flightNo, baseRoute.from, baseRoute.to, depOutISO));
+      id++;
+      // return same day at 18:00 local
+      const depRetISO = toISOwithTaipei(day, '18:00');
+      const flightNoR = `${baseRoute.code}-R${String(id).padStart(3,'0')}`;
+      flights.push(makeFlightObj(flightNoR, baseRoute.to, baseRoute.from, depRetISO));
+      id++;
+    });
+  }
+  renderFlights(flights);
+}
+
+function toISOwithTaipei(dateObj, hhmm){
+  // dateObj is Date (local), but we want to build ISO at Taipei timezone with given hh:mm
+  const d = new Date(dateObj);
+  const [hh, mm] = hhmm.split(':').map(Number);
+  // set hours in Taipei timezone: approach -> compute UTC time with Taipei offset
+  // create a Date for yyyy-mm-dd at hh:mm in Taipei
+  const year = d.getFullYear(), month = d.getMonth(), day = d.getDate();
+  // create Date in UTC representing that Taipei local time: new Date(Date.UTC(year, month, day, hh-8, mm, 0))
+  const utcMillis = Date.UTC(year, month, day, hh-8, mm, 0); // taipei = UTC+8
+  return new Date(utcMillis).toISOString();
+}
+
+function makeFlightObj(flightNo, origin, dest, depISO){
+  return {
+    id: flightNo,
+    flightNo,
+    origin,
+    dest,
+    depISO,
+    seats_total: AIRCRAFT.seatsTotal,
+    seats_available: AIRCRAFT.seatsTotal,
+    seatTaken: new Set()
+  };
+}
+
+/* ===========================
+   UI: render flights
+   =========================== */
+const el = id => document.getElementById(id);
+function renderFlights(list){
+  const cont = el('flights');
+  if (!list || list.length===0){ cont.innerHTML = '<div class="small">所選週內無班次。</div>'; return; }
+  cont.innerHTML = list.map(f=>{
+    return `<div class="flight" data-id="${f.id}">
+      <div>
+        <div style="font-weight:800">${f.flightNo} · ${f.origin} → ${f.dest}</div>
+        <div class="meta">${formatTaipei(f.depISO)} · ${AIRCRAFT.model} · 剩 ${f.seats_available}/${f.seats_total}</div>
+      </div>
+      <div style="text-align:right">
+        <button class="btn selectBtn" data-id="${f.id}">選擇</button>
+      </div>
+    </div>`;
+  }).join('');
+  cont.querySelectorAll('.selectBtn').forEach(b=>{
+    b.addEventListener('click', (e)=> {
+      const id = e.currentTarget.dataset.id;
+      selectFlightById(id);
+    });
+  });
+}
+
+/* ===========================
+   選航班與座位圖
+   =========================== */
+function selectFlightById(id){
+  selFlight = flights.find(f=>f.id === id);
+  selSeat = null;
+  if (!selFlight) return;
+  el('detail').style.display = 'block';
+  el('selFlightNo').value = selFlight.flightNo;
+  el('selRoute').value = `${selFlight.origin} → ${selFlight.dest}`;
+  el('selTime').value = formatTaipei(selFlight.depISO);
+  el('selSeats').value = `${selFlight.seats_available}/${selFlight.seats_total}`;
+  el('bookWarn').style.display = 'none';
+  buildSeatMap();
+}
+
+function buildSeatMap(){
+  const map = el('seatMap');
+  map.innerHTML = '';
+  // 31 rows × 6 cols (A-F)
+  for (let r=1;r<=AIRCRAFT.rows;r++){
+    AIRCRAFT.cols.forEach(col=>{
+      const seatId = `${r}${col}`;
+      const div = document.createElement('div');
+      div.className = 'seat';
+      if (selFlight.seatTaken.has(seatId)) div.classList.add('taken');
+      div.textContent = seatId;
+      div.dataset.seat = seatId;
+      if (!selFlight.seatTaken.has(seatId)){
+        div.addEventListener('click', ()=> {
+          // deselect previous
+          const prev = document.querySelector('.seat.selected');
+          if (prev) prev.classList.remove('selected');
+          div.classList.add('selected');
+          selSeat = seatId;
+        });
+      }
+      map.appendChild(div);
+    });
+  }
+}
+
+/* ===========================
+   Booking（劃位）
+   - 時間限制：之前的全時段/週二四09:45規則仍套用為班表生成條件
+   - 但訂位不再被日夜限制（你之前要求限定時段，這版本改為只由班表決定是否有航班）
+   =========================== */
+function isValidEmail(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
+
+el('confirmBook').addEventListener('click', ()=>{
+  if (!selFlight){ el('bookWarn').style.display='block'; el('bookWarn').textContent='請先選一個航班'; return; }
+  if (!selSeat){ el('bookWarn').style.display='block'; el('bookWarn').textContent='請先選擇座位'; return; }
+  const name = el('paxName').value.trim();
+  const email = el('paxEmail').value.trim();
+  const bags = parseInt(el('checkedBags').value || '0', 10);
+  if (!name){ el('bookWarn').style.display='block'; el('bookWarn').textContent='請輸入乘客姓名'; return; }
+  if (!isValidEmail(email)){ el('bookWarn').style.display='block'; el('bookWarn').textContent='請輸入有效 Email'; return; }
+  if (selFlight.seatTaken.has(selSeat)){ el('bookWarn').style.display='block'; el('bookWarn').textContent='座位已被訂走，請重新選位'; buildSeatMap(); return; }
+
+  // perform booking
+  bookingIdCounter++;
+  const b = {
+    id: bookingIdCounter,
+    flightId: selFlight.id,
+    flightNo: selFlight.flightNo,
+    origin: selFlight.origin,
+    dest: selFlight.dest,
+    depISO: selFlight.depISO,
+    seat: selSeat,
+    name, email, checkedBags: bags,
+    createdAt: (new Date()).toISOString()
+  };
+  bookings.unshift(b);
+  // lock seat
+  selFlight.seatTaken.add(selSeat);
+  selFlight.seats_available = Math.max(0, selFlight.seats_available - 1);
+  el('selSeats').value = `${selFlight.seats_available}/${selFlight.seats_total}`;
+  el('bookWarn').style.display='block'; el('bookWarn').style.color='#0a7'; el('bookWarn').textContent='劃位完成（不含付款）';
+
+  renderBookings();
+  buildSeatMap();
+  // clear passenger inputs (keep flight selected)
+  el('paxName').value=''; el('paxEmail').value=''; el('checkedBags').value='0'; selSeat = null;
+});
+
+/* ===========================
+   render bookings list
+   =========================== */
+function renderBookings(){
+  const cont = el('bookings');
+  if (bookings.length===0){ cont.innerHTML = '<div class="small">尚無訂位紀錄。</div>'; el('bookingCount').textContent = '0'; return; }
+  cont.innerHTML = bookings.map(b=>{
+    return `<div class="booking-item">
+      <div style="font-weight:800">${b.name} · ${b.flightNo} · ${b.origin}→${b.dest} · 座位 ${b.seat}</div>
+      <div class="small">${new Date(b.createdAt).toLocaleString()} · ${b.email} · 託運 ${b.checkedBags} 件 · 費用顯示僅示範</div>
+    </div>`;
+  }).join('');
+  el('bookingCount').textContent = String(bookings.length);
+}
+
+/* ===========================
+   live panel（模擬）與串接說明
+   =========================== */
+function initLive(){
+  updateLivePanel();
+  setInterval(updateLivePanel, 8000); // every 8s update simulation
+  setInterval(()=>{ el('liveTime').textContent = toTaipei(new Date()).toLocaleString(); }, 1000);
+}
+function updateLivePanel(){
+  const live = el('livePanel');
+  // pick up to 6 nearest departures
+  const upcoming = flights.slice().sort((a,b)=> new Date(a.depISO) - new Date(b.depISO)).slice(0,6);
+  live.innerHTML = upcoming.map(f=>{
+    // random-ish status based on time to departure
+    const minsTo = (new Date(f.depISO).getTime() - Date.now())/60000;
+    let status='Scheduled';
+    if (minsTo <= -30) status='Arrived';
+    else if (minsTo <= 0) status='Departed';
+    else if (minsTo <= 20) status='Boarding';
+    else if (minsTo <= 120) status='En route soon';
+    else status='Scheduled';
+    return `<div class="live-item"><div style="font-weight:800">${f.flightNo} · ${f.origin}→${f.dest}</div><div class="small">${status} · ${formatTaipei(f.depISO)}</div></div>`;
+  }).join('');
+}
+
+/* ===========================
+   Bind generate button
+   =========================== */
+el('genBtn').addEventListener('click', ()=>{
+  const route = el('route').value;
+  const weekStart = el('weekStart').value || todayISO(0);
+  if (!ROUTE_MAP[route]) return alert('未知航線');
+  genWeekFlights(route, weekStart);
+});
+
+/* ===========================
+   Initial rendering
+   =========================== */
+function init(){
+  // prefill weekStart with today
+  el('weekStart').value = todayISO(0);
+  renderFlights([]);
+  renderBookings();
+  initLive();
+}
+init();
+
+/* ===========================
+   GeoFS live-data integration note (示例)
+   ===========================
+   未來若你有 GeoFS 的 live feed（例如一個 REST endpoint 回傳 JSON 或 WebSocket stream），
+   你可以在此處以 fetch() 取得並把 callsign (例如 "OMA123") 與頁面上的 flightNo 做比對，
+   例如：
+     fetch('https://your-server/geofs/live.json')
+       .then(r=>r.json()).then(data=>{
+         // data = [{callsign:'OM172-001', lat:..., status:'enroute'}, ...]
+         // 以 callsign 找到 flights 陣列內相符者並更新狀態/座標顯示
+       });
+   若要用 WebSocket：
+     const ws = new WebSocket('wss://your-server/geofs');
+     ws.onmessage = (evt) => { const pkt = JSON.parse(evt.data); /* 更新狀態 */ };
+   =========================== */
+</script>
+</body>
+</html>
